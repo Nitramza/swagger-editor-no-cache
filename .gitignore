@@ -1,0 +1,35 @@
+# Dependencias y salidas de compilación
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Cloudflare / herramientas locales
+.wrangler/
+.vercel/
+
+# Variables de entorno y secretos (nunca al repositorio)
+.env
+.env.*
+!.env.example
+
+# Material de referencia interno (capturas con endpoints de la empresa)
+recursos/
+recursos */
+
+# Archivos generados por herramientas y del sistema operativo
+AGENTS.md
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+
+# Configuración local del usuario en Claude Code
+.claude/settings.local.json
+.claude/*.local.*
+
+# Editores
+.vscode/
+.idea/
+*.swp
