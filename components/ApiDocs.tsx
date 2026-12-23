@@ -42,10 +42,15 @@ export default function ApiDocs({
   onSelect?: (key: string) => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
+  // Sección pulsada en la documentación: el propio clic ya la abre o cierra.
+  const clickedRef = useRef<string | null>(null);
 
   // Al cambiar la sección del cursor, la documentación se desplaza hasta ella y la resalta un momento.
   useEffect(() => {
     if (!focusKey || !rootRef.current) return;
+    const clicked = clickedRef.current;
+    clickedRef.current = null;
+    if (clicked && anchorFallbacks(focusKey).includes(clicked)) return;
     const nodes = Array.from(rootRef.current.querySelectorAll<HTMLElement>('[data-anchor]'));
     const node = anchorFallbacks(focusKey).map((k) => nodes.find((n) => n.dataset.anchor === k)).find((n): n is HTMLElement => n !== undefined);
     if (!node) return;
@@ -58,7 +63,9 @@ export default function ApiDocs({
 
   function handleClick(e: ReactMouseEvent<HTMLDivElement>) {
     const node = (e.target as HTMLElement).closest<HTMLElement>('[data-anchor]');
-    if (node?.dataset.anchor && onSelect) onSelect(node.dataset.anchor);
+    if (!node?.dataset.anchor) return;
+    clickedRef.current = node.dataset.anchor;
+    onSelect?.(node.dataset.anchor);
   }
 
   if (!spec || !family) {
