@@ -8,6 +8,7 @@ next-env.d.ts
 # Extensión de VS Code: sólo local, no forma parte del repositorio
 vscode-extension/
 *.vsix
+*.zip
 
 # Cloudflare / herramientas locales
 .wrangler/
