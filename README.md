@@ -81,4 +81,4 @@ Ramas `master` (versiones publicadas) y `develop` (trabajo en curso). Cada versi
 
 ## Licencia
 
-Pendiente de definir.
+Distribuido bajo la licencia [MIT](LICENSE). Copyright © 2026 Nitramza.
