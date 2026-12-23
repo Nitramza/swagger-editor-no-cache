@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeContract, resolvePointer } from '../lib/contract';
+import { analyzeContract, anchorForLine, collectAnchors, resolvePointer } from '../lib/contract';
 import { OPENAPI_3_EXAMPLE, SWAGGER_2_EXAMPLE } from '../lib/examples';
 
 const errors = (text: string) => analyzeContract(text).diagnostics.filter((d) => d.severity === 'error');
@@ -270,4 +270,25 @@ test('rechaza documentos de más de 2 MB sin analizarlos', () => {
   const r = analyzeContract(big);
   assert.equal(r.spec, null);
   assert.ok(r.diagnostics.some((d) => d.message.includes('2 MB')));
+});
+
+test('collectAnchors ubica operaciones y schemas por línea', () => {
+  const anchors = collectAnchors(OPENAPI_3_EXAMPLE);
+  const get = anchors.find((a) => JSON.stringify(a.path) === JSON.stringify(['paths', '/pets', 'get']));
+  const schema = anchors.find((a) => JSON.stringify(a.path) === JSON.stringify(['components', 'schemas', 'Pet']));
+  assert.ok(get && get.line > 1);
+  assert.ok(schema && schema.line > get.line);
+  const lines = anchors.map((a) => a.line);
+  assert.deepEqual(lines, [...lines].sort((a, b) => a - b));
+});
+
+test('anchorForLine devuelve la sección que contiene la línea', () => {
+  const anchors = [
+    { path: ['a'], line: 2, col: 1 },
+    { path: ['b'], line: 10, col: 1 },
+  ];
+  assert.equal(anchorForLine(anchors, 1), undefined);
+  assert.deepEqual(anchorForLine(anchors, 5)?.path, ['a']);
+  assert.deepEqual(anchorForLine(anchors, 10)?.path, ['b']);
+  assert.deepEqual(anchorForLine(anchors, 99)?.path, ['b']);
 });

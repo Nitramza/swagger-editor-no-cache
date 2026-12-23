@@ -1,9 +1,9 @@
 'use client';
 
-import { useDeferredValue, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
+import { useDeferredValue, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import dynamic from 'next/dynamic';
 import type { EditorView } from '@codemirror/view';
-import { analyzeContract, type Diagnostic } from '@/lib/contract';
+import { analyzeContract, anchorForLine, collectAnchors, type Diagnostic } from '@/lib/contract';
 import { DEFAULT_EXAMPLE } from '@/lib/examples';
 import ApiDocs from '@/components/ApiDocs';
 
@@ -65,6 +65,25 @@ export default function Home() {
   // El análisis se recalcula en memoria; no se persiste nada.
   const deferred = useDeferredValue(text);
   const analysis = analyzeContract(deferred);
+  // Secciones navegables del contrato y la línea donde está el cursor del editor.
+  const anchors = useMemo(() => collectAnchors(deferred), [deferred]);
+  const [cursorLine, setCursorLine] = useState(1);
+  const focusKey = useMemo(() => {
+    const a = anchorForLine(anchors, cursorLine);
+    return a ? JSON.stringify(a.path) : undefined;
+  }, [anchors, cursorLine]);
+
+  /** Clic en la documentación: el cursor del editor salta a la sección elegida. */
+  function selectAnchor(key: string) {
+    const a = anchors.find((x) => JSON.stringify(x.path) === key);
+    const view = viewRef.current;
+    if (!a || !view) return;
+    const lineNo = Math.min(Math.max(a.line, 1), view.state.doc.lines);
+    const line = view.state.doc.line(lineNo);
+    const pos = Math.min(line.from + Math.max(a.col - 1, 0), line.to);
+    setCursorLine(lineNo);
+    view.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
+  }
   const errors = analysis.diagnostics.filter((d) => d.severity === 'error').length;
   const warnings = analysis.diagnostics.length - errors;
 
@@ -234,7 +253,14 @@ export default function Home() {
         <section className="pane editor-pane">
           <div className="pane-title">Editor</div>
           <div className="editor-area">
-            <ContractEditor value={text} onChange={setText} onReady={(v) => { viewRef.current = v; }} />
+            <ContractEditor
+              value={text}
+              onChange={setText}
+              onReady={(v) => {
+                viewRef.current = v;
+              }}
+              onCursorLine={setCursorLine}
+            />
           </div>
           <div className="status">
             <div className="status-head">
@@ -274,7 +300,7 @@ export default function Home() {
         <section className="pane docs-pane">
           <div className="pane-title">Documentación</div>
           <div className="docs-scroll">
-            <ApiDocs spec={analysis.spec} family={analysis.family} />
+            <ApiDocs spec={analysis.spec} family={analysis.family} focusKey={focusKey} onSelect={selectAnchor} />
           </div>
         </section>
       </main>
