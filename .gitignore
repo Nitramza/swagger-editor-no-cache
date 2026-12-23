@@ -25,9 +25,9 @@ Thumbs.db
 *.log
 npm-debug.log*
 
-# Configuración local del usuario en Claude Code
-.claude/settings.local.json
-.claude/*.local.*
+# Configuración de Claude Code y guía local (no forma parte del código fuente)
+.claude/
+CLAUDE.md
 
 # Editores
 .vscode/
