@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeContract, anchorForLine, collectAnchors, resolvePointer } from '../lib/contract';
+import { analyzeContract, anchorFallbacks, anchorForLine, collectAnchors, resolvePointer } from '../lib/contract';
 import { OPENAPI_3_EXAMPLE, SWAGGER_2_EXAMPLE } from '../lib/examples';
 
 const errors = (text: string) => analyzeContract(text).diagnostics.filter((d) => d.severity === 'error');
@@ -291,4 +291,18 @@ test('anchorForLine devuelve la sección que contiene la línea', () => {
   assert.deepEqual(anchorForLine(anchors, 5)?.path, ['a']);
   assert.deepEqual(anchorForLine(anchors, 10)?.path, ['b']);
   assert.deepEqual(anchorForLine(anchors, 99)?.path, ['b']);
+});
+
+test('collectAnchors registra cada clave con su línea exacta (parámetros, propiedades)', () => {
+  const anchors = collectAnchors(OPENAPI_3_EXAMPLE);
+  const param = anchors.find((a) => JSON.stringify(a.path) === JSON.stringify(['paths', '/pets', 'get', 'parameters', 0]));
+  const prop = anchors.find((a) => JSON.stringify(a.path) === JSON.stringify(['components', 'schemas', 'NewPet', 'properties', 'name']));
+  assert.ok(param && prop);
+  const lines = OPENAPI_3_EXAMPLE.split('\n');
+  assert.match(lines[prop.line - 1], /^\s*name:\s*$/);
+  assert.ok(anchors.length > 50);
+});
+
+test('anchorFallbacks prueba la clave y luego sus padres', () => {
+  assert.deepEqual(anchorFallbacks('["a","b",0,"c"]'), ['["a","b",0,"c"]', '["a","b",0]', '["a","b"]', '["a"]']);
 });

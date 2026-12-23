@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { HTTP_METHODS, isObj, resolveNode, type Obj, type SpecFamily } from '../lib/contract';
 import { exampleValue } from '../lib/exampleValue';
+import { anchorFallbacks } from '../lib/contract';
 
 interface OpEntry {
   method: string;
@@ -45,7 +46,8 @@ export default function ApiDocs({
   // Al cambiar la sección del cursor, la documentación se desplaza hasta ella y la resalta un momento.
   useEffect(() => {
     if (!focusKey || !rootRef.current) return;
-    const node = Array.from(rootRef.current.querySelectorAll<HTMLElement>('[data-anchor]')).find((n) => n.dataset.anchor === focusKey);
+    const nodes = Array.from(rootRef.current.querySelectorAll<HTMLElement>('[data-anchor]'));
+    const node = anchorFallbacks(focusKey).map((k) => nodes.find((n) => n.dataset.anchor === k)).find((n): n is HTMLElement => n !== undefined);
     if (!node) return;
     if (node instanceof HTMLDetailsElement) node.open = true;
     node.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -175,9 +177,15 @@ function ServerPicker({ servers }: { servers: string[] }) {
 
 function Operation({ entry, spec, family }: { entry: OpEntry; spec: Obj; family: SpecFamily }) {
   const { method, path, op, pathParams } = entry;
-  const rawParams = [...pathParams, ...(Array.isArray(op.parameters) ? op.parameters : [])];
-  const params = rawParams.map((p) => resolveNode(p, spec)).filter((p): p is Obj => p !== undefined);
-  const nonBody = params.filter((p) => p.in !== 'body');
+  // Cada parámetro guarda su ruta exacta en el YAML (a nivel de ruta o de operación).
+  const paramEntries = [
+    ...pathParams.map((raw, i) => ({ raw, anchor: ['paths', path, 'parameters', i] })),
+    ...(Array.isArray(op.parameters) ? op.parameters : []).map((raw: unknown, j: number) => ({ raw, anchor: ['paths', path, method, 'parameters', j] })),
+  ]
+    .map((e) => ({ p: resolveNode(e.raw, spec), anchor: e.anchor }))
+    .filter((e): e is { p: Obj; anchor: string[] } => e.p !== undefined);
+  const params = paramEntries.map((e) => e.p);
+  const nonBody = paramEntries.filter((e) => e.p.in !== 'body');
 
   const consumes = family === 'swagger2' && Array.isArray(spec.consumes) && spec.consumes.length ? spec.consumes.map(String) : ['application/json'];
   const produces = family === 'swagger2' && Array.isArray(spec.produces) && spec.produces.length ? spec.produces.map(String) : ['application/json'];
@@ -219,12 +227,12 @@ function Operation({ entry, spec, family }: { entry: OpEntry; spec: Obj; family:
                 </tr>
               </thead>
               <tbody>
-                {nonBody.map((p, i) => {
+                {nonBody.map(({ p, anchor }, i) => {
                   const schemaObj = isObj(p.schema) ? resolveNode(p.schema, spec) : undefined;
                   const def = p.default !== undefined ? p.default : schemaObj?.default;
                   const typeText = p.schema ? schemaLabel(p.schema) : String(p.type ?? '');
                   return (
-                    <tr key={i}>
+                    <tr key={i} data-anchor={JSON.stringify(anchor)}>
                       <td className="p-name">
                         <div className="p-title">
                           {String(p.name)}
@@ -278,7 +286,7 @@ function Operation({ entry, spec, family }: { entry: OpEntry; spec: Obj; family:
               const options = r ? responseOptions(r, family, produces) : [];
               const headers = r && isObj(r.headers) ? Object.entries(r.headers) : [];
               return (
-                <tr key={code}>
+                <tr key={code} data-anchor={JSON.stringify(['paths', path, method, 'responses', code])}>
                   <td className="code-cell">
                     <code>{code}</code>
                   </td>
@@ -430,31 +438,41 @@ function SchemaRow({ name, schema, spec, anchor }: { name: string; schema: unkno
         <span className="sch-type">{typeOf(target)}</span>
       </summary>
       <div className="schema-tree">
-        <SchemaBody schema={schema} spec={spec} depth={0} />
+        <SchemaBody schema={schema} spec={spec} depth={0} base={anchor} />
       </div>
     </details>
   );
 }
 
 /** Contenido de un schema: campos si es objeto, elementos si es array, o nada si es primitivo. */
-function SchemaBody({ schema, spec, depth }: { schema: unknown; spec: Obj; depth: number }) {
+function SchemaBody({ schema, spec, depth, base }: { schema: unknown; spec: Obj; depth: number; base?: string[] }) {
   const target = resolveNode(schema, spec);
   if (!target) {
     return isObj(schema) && typeof schema.$ref === 'string' ? <div className="muted small">Referencia: {refName(schema.$ref)}</div> : null;
   }
   const fields = fieldsOf(target, spec);
   if (fields.length === 0) return null;
+  // Una referencia ($ref) apunta a otro lugar del YAML: sus propiedades no tienen posición propia aquí.
+  const ownBase = isObj(schema) && typeof schema.$ref === 'string' ? undefined : base;
   return (
     <ul className="field-list">
-      {fields.map((f) => (
-        <Field key={f.name} name={f.name} schema={f.schema} required={f.required} spec={spec} depth={depth} />
-      ))}
+      {fields.map((f) => {
+        const anchor = !ownBase
+          ? undefined
+          : target.type === 'array' && f.name === 'items'
+            ? [...ownBase, 'items']
+            : isObj(target.properties) && Object.prototype.hasOwnProperty.call(target.properties, f.name)
+              ? [...ownBase, 'properties', f.name]
+              : undefined;
+        return <Field key={f.name} name={f.name} schema={f.schema} required={f.required} spec={spec} depth={depth} anchor={anchor} />;
+      })}
     </ul>
   );
 }
 
 /** Un campo del schema. Se despliega si tiene hijos, descripción o ejemplo. */
-function Field({ name, schema, required, spec, depth }: { name: string; schema: unknown; required: boolean; spec: Obj; depth: number }) {
+function Field({ name, schema, required, spec, depth, anchor }: { name: string; schema: unknown; required: boolean; spec: Obj; depth: number; anchor?: string[] }) {
+  const dataAnchor = anchor ? JSON.stringify(anchor) : undefined;
   const target = resolveNode(schema, spec);
   const own: Obj = isObj(schema) ? schema : {};
   const desc = own.description ?? target?.description;
@@ -480,10 +498,10 @@ function Field({ name, schema, required, spec, depth }: { name: string; schema: 
     </>
   );
 
-  if (!expandable) return <li className="field leaf"><div className="field-head">{head}</div></li>;
+  if (!expandable) return <li className="field leaf" data-anchor={dataAnchor}><div className="field-head">{head}</div></li>;
 
   return (
-    <li className="field">
+    <li className="field" data-anchor={dataAnchor}>
       <details>
         <summary className="field-head">{head}</summary>
         <div className="field-body">
@@ -495,7 +513,7 @@ function Field({ name, schema, required, spec, depth }: { name: string; schema: 
               Example=<b>{JSON.stringify(example)}</b>
             </div>
           )}
-          <SchemaBody schema={schema} spec={spec} depth={depth + 1} />
+          <SchemaBody schema={schema} spec={spec} depth={depth + 1} base={anchor} />
         </div>
       </details>
     </li>

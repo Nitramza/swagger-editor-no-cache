@@ -496,41 +496,54 @@ export interface Anchor {
   col: number;
 }
 
-/** Devuelve la posición de cada sección navegable, ordenadas por línea. Sin errores si el YAML no es válido. */
+/** Posición exacta de cada clave y elemento de lista del contrato (en cualquier nivel), ordenadas por línea. */
 export function collectAnchors(text: string): Anchor[] {
   const lineCounter = new LineCounter();
   const doc: Document.Parsed = parseDocument(text, { prettyErrors: false, lineCounter });
   if (doc.errors.length > 0) return [];
-  let root: unknown;
-  try {
-    root = doc.toJS({ maxAliasCount: MAX_YAML_ALIASES });
-  } catch {
-    return [];
-  }
-  if (!isObj(root)) return [];
-
-  const candidates: Path[] = [];
-  const addKeys = (base: Path, value: unknown) => {
-    if (isObj(value)) for (const k of Object.keys(value)) candidates.push([...base, k]);
+  const out: Anchor[] = [];
+  const push = (path: Path, offset: number) => {
+    const { line, col } = lineCounter.linePos(offset);
+    out.push({ path, line, col });
   };
-  if (isObj(root.paths)) {
-    for (const [p, item] of Object.entries(root.paths)) {
-      if (!isObj(item)) continue;
-      for (const m of HTTP_METHODS) if (isObj(item[m])) candidates.push(['paths', p, m]);
+  const walk = (node: unknown, path: Path, depth: number) => {
+    if (depth > 60 || typeof node !== 'object' || node === null) return;
+    if (isMap(node)) {
+      for (const pair of node.items) {
+        const keyNode = pair.key as { value?: unknown; range?: [number, number, number] } | null;
+        const key = keyNode && typeof keyNode === 'object' && 'value' in keyNode ? String(keyNode.value) : String(pair.key);
+        const p: Path = [...path, key];
+        if (keyNode?.range) push(p, keyNode.range[0]);
+        walk(pair.value, p, depth + 1);
+      }
+    } else if (isSeq(node)) {
+      node.items.forEach((item, i) => {
+        const p: Path = [...path, i];
+        const range = (item as { range?: [number, number, number] } | null)?.range;
+        if (range) push(p, range[0]);
+        walk(item, p, depth + 1);
+      });
     }
-  }
-  if (isObj(root.components)) {
-    addKeys(['components', 'schemas'], root.components.schemas);
-    addKeys(['components', 'messages'], root.components.messages);
-  }
-  addKeys(['definitions'], root.definitions);
-  addKeys(['channels'], root.channels);
-  addKeys(['operations'], root.operations);
-  addKeys(['servers'], root.servers);
+  };
+  walk(doc.contents, [], 0);
+  return out.sort((a, b) => a.line - b.line || a.col - b.col);
+}
 
-  return candidates
-    .map((path) => ({ path, ...locate(doc, lineCounter, path) }))
-    .sort((a, b) => a.line - b.line || a.col - b.col);
+/**
+ * Claves de sección a probar, de la más específica a la más general.
+ * Si un elemento no se muestra en la documentación, se usa el padre más cercano que sí aparece.
+ */
+export function anchorFallbacks(key: string): string[] {
+  let path: unknown;
+  try {
+    path = JSON.parse(key);
+  } catch {
+    return [key];
+  }
+  if (!Array.isArray(path)) return [key];
+  const out: string[] = [];
+  for (let n = path.length; n >= 1; n--) out.push(JSON.stringify(path.slice(0, n)));
+  return out;
 }
 
 /** Sección que contiene una línea (1-based): la última cuyo inicio está en o antes de esa línea. */
