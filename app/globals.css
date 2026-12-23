@@ -361,3 +361,6 @@ details[open] > summary .chev::after { transform: rotate(-90deg); }
   .json-block { font-size: 0.7812rem; }
   .editor-pane { height: 55vh; height: 55dvh; }
 }
+
+/* Sección enlazada con el cursor del editor. */
+.wv-flash { box-shadow: 0 0 0 0.1875rem #7dd3fc; transition: box-shadow 0.3s ease; }

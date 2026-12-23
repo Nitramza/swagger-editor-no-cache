@@ -488,3 +488,57 @@ function locate(doc: Document.Parsed, lineCounter: LineCounter, path: Path): { l
   if (!range) return { line: 1, col: 1 };
   return lineCounter.linePos(range[0]);
 }
+
+/** Secciones del contrato que se pueden enlazar con el editor (operaciones, schemas, canales…). */
+export interface Anchor {
+  path: Path;
+  line: number;
+  col: number;
+}
+
+/** Devuelve la posición de cada sección navegable, ordenadas por línea. Sin errores si el YAML no es válido. */
+export function collectAnchors(text: string): Anchor[] {
+  const lineCounter = new LineCounter();
+  const doc: Document.Parsed = parseDocument(text, { prettyErrors: false, lineCounter });
+  if (doc.errors.length > 0) return [];
+  let root: unknown;
+  try {
+    root = doc.toJS({ maxAliasCount: MAX_YAML_ALIASES });
+  } catch {
+    return [];
+  }
+  if (!isObj(root)) return [];
+
+  const candidates: Path[] = [];
+  const addKeys = (base: Path, value: unknown) => {
+    if (isObj(value)) for (const k of Object.keys(value)) candidates.push([...base, k]);
+  };
+  if (isObj(root.paths)) {
+    for (const [p, item] of Object.entries(root.paths)) {
+      if (!isObj(item)) continue;
+      for (const m of HTTP_METHODS) if (isObj(item[m])) candidates.push(['paths', p, m]);
+    }
+  }
+  if (isObj(root.components)) {
+    addKeys(['components', 'schemas'], root.components.schemas);
+    addKeys(['components', 'messages'], root.components.messages);
+  }
+  addKeys(['definitions'], root.definitions);
+  addKeys(['channels'], root.channels);
+  addKeys(['operations'], root.operations);
+  addKeys(['servers'], root.servers);
+
+  return candidates
+    .map((path) => ({ path, ...locate(doc, lineCounter, path) }))
+    .sort((a, b) => a.line - b.line || a.col - b.col);
+}
+
+/** Sección que contiene una línea (1-based): la última cuyo inicio está en o antes de esa línea. */
+export function anchorForLine(anchors: Anchor[], line: number): Anchor | undefined {
+  let found: Anchor | undefined;
+  for (const a of anchors) {
+    if (a.line <= line) found = a;
+    else break;
+  }
+  return found;
+}

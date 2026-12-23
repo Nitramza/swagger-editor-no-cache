@@ -5,11 +5,14 @@ import { yaml } from '@codemirror/lang-yaml';
 import { EditorView } from '@codemirror/view';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
+import { useMemo, useRef } from 'react';
 
 interface Props {
   value: string;
   onChange: (value: string) => void;
   onReady: (view: EditorView) => void;
+  /** Línea (1-based) donde está el cursor, sólo cuando el usuario escribe o mueve el cursor en el editor. */
+  onCursorLine?: (line: number) => void;
 }
 
 // Tema oscuro con fondo negro y colores pastel. Todo empaquetado localmente.
@@ -42,14 +45,33 @@ const pastelHighlight = HighlightStyle.define([
   { tag: tags.link, color: '#93c5fd', textDecoration: 'underline' },
 ]);
 
-export default function ContractEditor({ value, onChange, onReady }: Props) {
+export default function ContractEditor({ value, onChange, onReady, onCursorLine }: Props) {
+  // Referencia para que la extensión de CodeMirror siempre llame a la función más reciente.
+  const cursorRef = useRef(onCursorLine);
+  cursorRef.current = onCursorLine;
+
+  const extensions = useMemo(
+    () => [
+      yaml(),
+      darkTheme,
+      syntaxHighlighting(pastelHighlight),
+      EditorView.lineWrapping,
+      EditorView.updateListener.of((update) => {
+        if (!update.selectionSet || !update.view.hasFocus) return;
+        const line = update.state.doc.lineAt(update.state.selection.main.head).number;
+        cursorRef.current?.(line);
+      }),
+    ],
+    [],
+  );
+
   return (
     <div className="editor-host">
       <CodeMirror
         value={value}
         onChange={onChange}
         onCreateEditor={(view) => onReady(view)}
-        extensions={[yaml(), darkTheme, syntaxHighlighting(pastelHighlight), EditorView.lineWrapping]}
+        extensions={extensions}
         theme="dark"
         height="100%"
         basicSetup={{ foldGutter: true, lineNumbers: true, highlightActiveLine: true }}

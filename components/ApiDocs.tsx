@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
-import { HTTP_METHODS, isObj, resolveNode, type Obj, type SpecFamily } from '@/lib/contract';
-import { exampleValue } from '@/lib/exampleValue';
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { HTTP_METHODS, isObj, resolveNode, type Obj, type SpecFamily } from '../lib/contract';
+import { exampleValue } from '../lib/exampleValue';
 
 interface OpEntry {
   method: string;
@@ -25,9 +25,40 @@ interface MediaOption {
 
 /**
  * Documentación renderizada del contrato, con el mismo diseño de secciones que un visor OpenAPI.
- * "Try it out" y "Authorize" quedan deshabilitados: este editor no envía peticiones ni guarda credenciales.
+ * Sólo se muestran funciones que realmente existen: no envía peticiones ni guarda credenciales.
  */
-export default function ApiDocs({ spec, family }: { spec: Obj | null; family: SpecFamily | null }) {
+export default function ApiDocs({
+  spec,
+  family,
+  focusKey,
+  onSelect,
+}: {
+  spec: Obj | null;
+  family: SpecFamily | null;
+  /** Sección que debe mostrarse (la del cursor del editor). */
+  focusKey?: string;
+  /** Se llama con la sección pulsada, para mover el cursor del editor. */
+  onSelect?: (key: string) => void;
+}) {
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // Al cambiar la sección del cursor, la documentación se desplaza hasta ella y la resalta un momento.
+  useEffect(() => {
+    if (!focusKey || !rootRef.current) return;
+    const node = Array.from(rootRef.current.querySelectorAll<HTMLElement>('[data-anchor]')).find((n) => n.dataset.anchor === focusKey);
+    if (!node) return;
+    if (node instanceof HTMLDetailsElement) node.open = true;
+    node.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    node.classList.add('wv-flash');
+    const timer = window.setTimeout(() => node.classList.remove('wv-flash'), 1400);
+    return () => window.clearTimeout(timer);
+  }, [focusKey]);
+
+  function handleClick(e: ReactMouseEvent<HTMLDivElement>) {
+    const node = (e.target as HTMLElement).closest<HTMLElement>('[data-anchor]');
+    if (node?.dataset.anchor && onSelect) onSelect(node.dataset.anchor);
+  }
+
   if (!spec || !family) {
     return <div className="docs-empty">Corrija los errores del contrato para ver la documentación.</div>;
   }
@@ -42,7 +73,7 @@ export default function ApiDocs({ spec, family }: { spec: Obj | null; family: Sp
   const messageMap = isAsync && isObj(comps.messages) ? comps.messages : undefined;
 
   return (
-    <div className="docs">
+    <div className="docs" ref={rootRef} onClick={handleClick}>
       <section className={isAsync ? 'docs-info async-info' : 'docs-info'}>
         <h2>{String(info.title ?? 'Sin título')}</h2>
         <div className="docs-meta">
@@ -85,7 +116,13 @@ export default function ApiDocs({ spec, family }: { spec: Obj | null; family: Sp
           </summary>
           <div className="tag-body">
             {Object.entries(schemaMap).map(([name, s]) => (
-              <SchemaRow key={name} name={name} schema={s} spec={spec} />
+              <SchemaRow
+                key={name}
+                name={name}
+                schema={s}
+                spec={spec}
+                anchor={family === 'swagger2' ? ['definitions', name] : ['components', 'schemas', name]}
+              />
             ))}
           </div>
         </details>
@@ -103,7 +140,6 @@ export default function ApiDocs({ spec, family }: { spec: Obj | null; family: Sp
                 <details key={name} className="schema-row">
                   <summary>
                     <span className="sch-name">{name}</span>
-                    <span className="xp" />
                     <span className="chev" />
                     {m?.contentType !== undefined && <span className="sch-type">{String(m.contentType)}</span>}
                   </summary>
@@ -132,9 +168,6 @@ function ServerPicker({ servers }: { servers: string[] }) {
             </div>
           ))}
         </div>
-        <button type="button" className="authorize" disabled title="Deshabilitado: este editor no envía peticiones ni guarda credenciales.">
-          <LockIcon /> Authorize
-        </button>
       </div>
     </div>
   );
@@ -163,7 +196,7 @@ function Operation({ entry, spec, family }: { entry: OpEntry; spec: Obj; family:
   const responses: [string, unknown][] = isObj(op.responses) ? Object.entries(op.responses) : [];
 
   return (
-    <details className={`op op-${method}`}>
+    <details className={`op op-${method}`} data-anchor={JSON.stringify(['paths', path, method])}>
       <summary>
         <span className={`method m-${method}`}>{method.toUpperCase()}</span>
         <code className="op-path">{path}</code>
@@ -177,9 +210,6 @@ function Operation({ entry, spec, family }: { entry: OpEntry; spec: Obj; family:
           <>
             <div className="tabs-bar">
               <span className="tab-active">Parameters</span>
-              <button type="button" className="try" disabled title="Deshabilitado: este editor no envía peticiones.">
-                Try it out
-              </button>
             </div>
             <table className="params">
               <thead>
@@ -240,7 +270,6 @@ function Operation({ entry, spec, family }: { entry: OpEntry; spec: Obj; family:
             <tr>
               <th>Code</th>
               <th>Description</th>
-              <th>Links</th>
             </tr>
           </thead>
           <tbody>
@@ -258,7 +287,6 @@ function Operation({ entry, spec, family }: { entry: OpEntry; spec: Obj; family:
                     {options.length > 0 && <MediaBlock options={options} spec={spec} hint="Controls Accept header." />}
                     {headers.length > 0 && <HeadersTable headers={headers} spec={spec} />}
                   </td>
-                  <td className="links-cell">No links</td>
                 </tr>
               );
             })}
@@ -377,14 +405,6 @@ function JsonView({ value }: { value: unknown }) {
   return <pre className="json-block">{out}</pre>;
 }
 
-function LockIcon() {
-  return (
-    <svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true">
-      <rect x="1" y="7" width="12" height="8" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
-      <path d="M4 7V4.5a3 3 0 0 1 6 0" fill="none" stroke="currentColor" strokeWidth="1.6" />
-    </svg>
-  );
-}
 
 function mediaOptions(content: Obj): MediaOption[] {
   return Object.entries(content)
@@ -400,16 +420,14 @@ function responseOptions(r: Obj, family: SpecFamily, produces: string[]): MediaO
 }
 
 /** Fila de schema de primer nivel (estilo "entradaAgregarMoto"). */
-function SchemaRow({ name, schema, spec }: { name: string; schema: unknown; spec: Obj }) {
+function SchemaRow({ name, schema, spec, anchor }: { name: string; schema: unknown; spec: Obj; anchor?: string[] }) {
   const target = resolveNode(schema, spec);
   return (
-    <details className="schema-row">
+    <details className="schema-row" data-anchor={anchor ? JSON.stringify(anchor) : undefined}>
       <summary>
         <span className="sch-name">{name}</span>
-        <span className="xp" />
         <span className="chev" />
         <span className="sch-type">{typeOf(target)}</span>
-        <span className="ret" aria-hidden="true">↩</span>
       </summary>
       <div className="schema-tree">
         <SchemaBody schema={schema} spec={spec} depth={0} />
@@ -452,7 +470,7 @@ function Field({ name, schema, required, spec, depth }: { name: string; schema: 
         {name}
         {required && <span className="star">*</span>}
       </span>
-      {expandable && <span className="xp" />}
+      
       {expandable && <span className="chev" />}
       <span className="fh-type">{typeOf(target ?? schema)}</span>
       {badges.map((b) => (
@@ -625,7 +643,6 @@ function AsyncServers({ spec }: { spec: Obj }) {
                     <span className="pill teal">{proto.toUpperCase()}</span>
                     <span className="chev" />
                     <span className="muted">Object</span>
-                    <span className="xp" />
                   </summary>
                   <div className="bind-body">
                     <ExtensionView value={b} />
@@ -659,7 +676,6 @@ function ExtensionView({ value }: { value: unknown }) {
           <summary>
             <em className="ext-name">{k}</em>
             <span className="ext-type">{extTypeLabel(v)}</span>
-            <span className="xp" />
             <span className="chev" />
           </summary>
           <div className="ext-body">
@@ -693,6 +709,7 @@ function extTypeLabel(v: unknown): string {
 
 interface AsyncCard {
   key: string;
+  channelKey: string;
   kind: 'send' | 'receive' | 'channel';
   label: string;
   address: string;
@@ -729,12 +746,13 @@ function AsyncChannels({ spec }: { spec: Obj }) {
       const ops = Object.values(operations)
         .filter(isObj)
         .filter((o) => resolveNode(o.channel, spec) === ch);
-      if (ops.length === 0) cards.push({ key: name, kind: 'channel', label: 'CANAL', address, ch, opId: name, desc });
+      if (ops.length === 0) cards.push({ key: name, channelKey: name, kind: 'channel', label: 'CANAL', address, ch, opId: name, desc });
       ops.forEach((o, i) => {
         const kind = o.action === 'send' ? 'send' : 'receive';
         const opId = typeof o.operationId === 'string' ? o.operationId : `${name}.${kind === 'send' ? 'publish' : 'subscribe'}`;
         cards.push({
           key: `${name}-${i}`,
+          channelKey: name,
           kind,
           label: kind === 'send' ? 'SEND' : 'RECEIVE',
           address,
@@ -747,9 +765,9 @@ function AsyncChannels({ spec }: { spec: Obj }) {
     } else {
       const pub = resolveNode(ch.publish, spec);
       const sub = resolveNode(ch.subscribe, spec);
-      if (pub) cards.push({ key: `${name}-pub`, kind: 'send', label: 'PUBLISH', address, ch, op: pub, opId: `${name}.publish`, desc });
-      if (sub) cards.push({ key: `${name}-sub`, kind: 'receive', label: 'SUBSCRIBE', address, ch, op: sub, opId: `${name}.subscribe`, desc });
-      if (!pub && !sub) cards.push({ key: name, kind: 'channel', label: 'CANAL', address, ch, opId: name, desc });
+      if (pub) cards.push({ key: `${name}-pub`, channelKey: name, kind: 'send', label: 'PUBLISH', address, ch, op: pub, opId: `${name}.publish`, desc });
+      if (sub) cards.push({ key: `${name}-sub`, channelKey: name, kind: 'receive', label: 'SUBSCRIBE', address, ch, op: sub, opId: `${name}.subscribe`, desc });
+      if (!pub && !sub) cards.push({ key: name, channelKey: name, kind: 'channel', label: 'CANAL', address, ch, opId: name, desc });
     }
   }
 
@@ -780,7 +798,7 @@ function AsyncOp({ card, spec }: { card: AsyncCard; spec: Obj }) {
   const verb = kind === 'receive' ? 'Sends the following message:' : 'Accepts the following message:';
 
   return (
-    <details className="a-op" open>
+    <details className="a-op" open data-anchor={JSON.stringify(['channels', card.channelKey])}>
       <summary className="a-head">
         <span className={`a-badge ${badge}`}>{label}</span>
         <code className="a-address">{address}</code>
@@ -848,7 +866,6 @@ function Part({ label, value, spec, defaultOpen = false }: { label: string; valu
       <summary>
         <span className="part-label">{label}</span>
         <span className="part-type">{payloadTypeLabel(value)}</span>
-        <span className="xp" />
         <span className="chev" />
       </summary>
       <div className="part-body async-view">
